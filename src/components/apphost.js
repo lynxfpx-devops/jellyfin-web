@@ -344,6 +344,31 @@ function askForExit() {
 let deviceId;
 let deviceName;
 
+const NATIVE_SHELL_TIMEOUT = 5000; // milliseconds
+const NATIVE_SHELL_POLL_INTERVAL = 10; // milliseconds
+
+/**
+ * Waits for the webOS app to inject NativeShell into its iframe, which can happen after this script starts.
+ * Continuing without it would create the ApiClient with a different device id than the saved access token.
+ */
+function waitForNativeShell() {
+    if (window.NativeShell || !browser.web0s || window.self === window.top) {
+        return Promise.resolve();
+    }
+
+    return new Promise(resolve => {
+        const startTime = Date.now();
+        const timer = setInterval(() => {
+            const isTimedOut = Date.now() - startTime > NATIVE_SHELL_TIMEOUT;
+            if (window.NativeShell || isTimedOut) {
+                clearInterval(timer);
+                if (isTimedOut) console.warn('[apphost] timed out waiting for NativeShell');
+                resolve();
+            }
+        }, NATIVE_SHELL_POLL_INTERVAL);
+    });
+}
+
 export const appHost = {
     getWindowState: function () {
         return document.windowState || 'Normal';
@@ -374,7 +399,9 @@ export const appHost = {
         return getDefaultLayout();
     },
     getDeviceProfile,
-    init: function () {
+    init: async function () {
+        await waitForNativeShell();
+
         if (window.NativeShell) {
             return window.NativeShell.AppHost.init();
         }
